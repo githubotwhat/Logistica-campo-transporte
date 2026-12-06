@@ -1,0 +1,1446 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Medidor de Área y Perímetro</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <!-- Proj4js para convertir coordenadas UTM / GTM a Lat/Lng -->
+  <script src="https://unpkg.com/proj4@2.11.0/dist/proj4.js"></script>
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg-panel: rgba(18, 22, 29, 0.92);
+      --bg-card: rgba(255, 255, 255, 0.06);
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+      --accent: #10b981;
+      --accent-hover: #059669;
+      --blue: #3b82f6;
+      --danger: #ef4444;
+      --border: rgba(255, 255, 255, 0.12);
+      --shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    [data-theme="light"] {
+      --bg-panel: rgba(255, 255, 255, 0.94);
+      --bg-card: rgba(0, 0, 0, 0.04);
+      --text-main: #111827;
+      --text-muted: #4b5563;
+      --accent: #059669;
+      --accent-hover: #047857;
+      --blue: #2563eb;
+      --danger: #dc2626;
+      --border: rgba(0, 0, 0, 0.12);
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0b0f15;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    /* Barra superior flotante */
+    .top-bar {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 1000;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+    }
+
+    .badge-title {
+      pointer-events: auto;
+      background: var(--bg-panel);
+      backdrop-filter: blur(12px);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 14px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      box-shadow: var(--shadow);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dot-live {
+      width: 8px;
+      height: 8px;
+      background: var(--accent);
+      border-radius: 50%;
+      box-shadow: 0 0 8px var(--accent);
+    }
+
+    .top-actions {
+      pointer-events: auto;
+      display: flex;
+      gap: 8px;
+    }
+
+    .icon-btn {
+      position: relative;
+      background: var(--bg-panel);
+      backdrop-filter: blur(12px);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+      font-size: 1.05rem;
+      transition: transform 0.15s ease;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.93);
+    }
+
+    .count-badge {
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      background: var(--blue);
+      color: #fff;
+      font-size: 0.65rem;
+      font-weight: 700;
+      min-width: 17px;
+      height: 17px;
+      border-radius: 99px;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 0 4px;
+    }
+
+    .count-badge.show {
+      display: flex;
+    }
+
+    /* Gestor de Mapas XML / Fincas / Lotes */
+    .layers-drawer {
+      position: fixed;
+      top: 62px;
+      right: 12px;
+      left: 12px;
+      max-width: 420px;
+      margin-left: auto;
+      z-index: 1001;
+      background: var(--bg-panel);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px;
+      box-shadow: var(--shadow);
+      color: var(--text-main);
+      display: none;
+      max-height: 68vh;
+      overflow-y: auto;
+    }
+
+    .layers-drawer.open {
+      display: block;
+    }
+
+    .drawer-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .drawer-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+    }
+
+    .drawer-sub {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+      line-height: 1.35;
+    }
+
+    .crs-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 10px;
+      margin-bottom: 10px;
+      font-size: 0.74rem;
+    }
+
+    .crs-select {
+      background: var(--bg-panel);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 4px 6px;
+      font-size: 0.72rem;
+    }
+
+    .upload-zone {
+      width: 100%;
+      border: 1px dashed var(--accent);
+      background: rgba(16, 185, 129, 0.08);
+      color: var(--text-main);
+      border-radius: 12px;
+      padding: 10px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    /* Buscador rápido de fincas y lotes */
+    .search-box {
+      position: relative;
+      margin-bottom: 10px;
+    }
+
+    .search-input {
+      width: 100%;
+      background: var(--bg-card);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 9px 34px 9px 11px;
+      font-size: 0.82rem;
+      outline: none;
+    }
+
+    .search-input:focus {
+      border-color: var(--blue);
+    }
+
+    .search-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .search-clear {
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      cursor: pointer;
+      display: none;
+      padding: 2px 4px;
+    }
+
+    .search-clear.visible {
+      display: block;
+    }
+
+    .section-label {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      font-weight: 700;
+      margin: 8px 0 6px;
+    }
+
+    .search-results {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .match-item {
+      background: rgba(59, 130, 246, 0.1);
+      border: 1px solid rgba(59, 130, 246, 0.28);
+      border-radius: 11px;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .match-actions {
+      display: flex;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .mini-btn.measure {
+      background: rgba(16, 185, 129, 0.18);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .saved-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .saved-item {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .saved-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .saved-name {
+      font-size: 0.82rem;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .saved-meta {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .saved-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .mini-btn {
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-main);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .mini-btn.active {
+      background: rgba(59, 130, 246, 0.2);
+      border-color: var(--blue);
+      color: var(--blue);
+    }
+
+    .mini-btn.del {
+      color: var(--danger);
+      border-color: rgba(239, 68, 68, 0.3);
+    }
+
+    .empty-state {
+      text-align: center;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      padding: 12px 8px;
+    }
+
+    .lot-label {
+      background: rgba(15, 23, 42, 0.82);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      white-space: nowrap;
+    }
+
+    /* Panel inferior de resultados y controles */
+    .bottom-panel {
+      position: fixed;
+      bottom: 14px;
+      left: 12px;
+      right: 12px;
+      z-index: 1000;
+      background: var(--bg-panel);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 14px;
+      box-shadow: var(--shadow);
+      color: var(--text-main);
+      max-width: 540px;
+      margin: 0 auto;
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .metric-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 10px;
+      text-align: center;
+    }
+
+    .metric-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+
+    .metric-value {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .metric-sub {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .controls-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 12px;
+      padding: 10px 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: opacity 0.15s, transform 0.15s;
+    }
+
+    .btn:active {
+      transform: scale(0.96);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn-secondary {
+      background: var(--bg-card);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.15);
+      color: var(--danger);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+    }
+
+    .hint-text {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      text-align: center;
+      margin-bottom: 10px;
+    }
+
+    .vertex-marker {
+      width: 16px;
+      height: 16px;
+      background: #ffffff;
+      border: 3px solid #10b981;
+      border-radius: 50%;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+    }
+
+    .leaflet-control-attribution {
+      display: none !important;
+    }
+
+    #xmlFileInput {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <input type="file" id="xmlFileInput" accept=".xml,.kml,.geojson,.json,text/xml,application/xml" multiple />
+
+  <div class="top-bar">
+    <div class="badge-title">
+      <span class="dot-live"></span>
+      <span>Medidor de Campo</span>
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn" id="btnXmlDrawer" title="Mapas XML / Fincas y Lotes">
+        📂
+        <span class="count-badge" id="xmlCountBadge">0</span>
+      </button>
+      <button class="icon-btn" id="btnLayer" title="Cambiar Satélite / Mapa">🛰️</button>
+      <button class="icon-btn" id="btnGps" title="Mi ubicación">📍</button>
+      <button class="icon-btn" id="btnTheme" title="Tema Claro / Oscuro">🌓</button>
+    </div>
+  </div>
+
+  <div class="layers-drawer" id="layersDrawer">
+    <div class="drawer-header">
+      <span class="drawer-title">Fincas y Lotes (XML / KML)</span>
+      <button class="mini-btn" id="btnCloseDrawer">✕</button>
+    </div>
+    <p class="drawer-sub">
+      Carga archivos <strong>.xml</strong> o <strong>.kml</strong> para ver fincas y lotes en el mapa. Quedan guardados automáticamente.
+    </p>
+
+    <div class="crs-row">
+      <span>Sistema de coordenadas:</span>
+      <select class="crs-select" id="crsSelect">
+        <option value="auto" selected>Auto (Grados o Metros)</option>
+        <option value="wgs84">WGS84 (Lat / Lon)</option>
+        <option value="gtm">GTM Guatemala (Metros)</option>
+        <option value="utm15">UTM Zona 15N (Metros)</option>
+        <option value="utm16">UTM Zona 16N (Metros)</option>
+      </select>
+    </div>
+
+    <button class="upload-zone" id="btnTriggerUpload">
+      <span>📥 Cargar archivo XML / KML</span>
+    </button>
+
+    <div class="search-box">
+      <input
+        type="text"
+        class="search-input"
+        id="searchLotInput"
+        placeholder="🔍 Buscar lote o finca por nombre..."
+        autocomplete="off"
+      />
+      <button class="search-clear" id="btnClearSearch" title="Limpiar búsqueda">✕</button>
+    </div>
+
+    <div id="searchResultsSection" style="display:none;">
+      <div class="section-label" id="searchResultsLabel">Coincidencias</div>
+      <div class="search-results" id="searchResultsList"></div>
+    </div>
+
+    <div class="section-label">Archivos guardados</div>
+    <div class="saved-list" id="savedLayersList"></div>
+  </div>
+
+  <div id="map"></div>
+
+  <div class="bottom-panel">
+    <div class="hint-text" id="hintText">Toca el mapa para marcar los vértices del lote (mín. 3 puntos)</div>
+
+    <div class="metrics-grid">
+      <div class="metric-box">
+        <div class="metric-label">Hectáreas</div>
+        <div class="metric-value" id="valHa">0.00</div>
+        <div class="metric-sub" id="valM2">0 m²</div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">Manzanas</div>
+        <div class="metric-value" id="valMz">0.00</div>
+        <div class="metric-sub">1 mz = 0.70 ha</div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">Perímetro</div>
+        <div class="metric-value" id="valPerim">0 m</div>
+        <div class="metric-sub" id="valPts">0 puntos</div>
+      </div>
+    </div>
+
+    <div class="controls-row">
+      <button class="btn btn-primary" id="btnAddGps">+ Punto GPS</button>
+      <button class="btn btn-secondary" id="btnUndo">↩ Deshacer</button>
+      <button class="btn btn-danger" id="btnClear">🗑️ Limpiar</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
+
+  <script>
+    const STORAGE_KEY_MAPS = 'medidor_campo_xml_maps_v1';
+    const STORAGE_KEY_THEME = 'medidor_campo_theme_v1';
+
+    // Definir sistemas de proyección comunes en Guatemala (GTM, UTM 15N, UTM 16N)
+    const PROJ_GTM = '+proj=tmerc +lat_0=0 +lon_0=-90.5 +k=0.9998 +x_0=500000 +y_0=0 +ellps=WGS84 +units=m +no_defs';
+    const PROJ_UTM15 = '+proj=utm +zone=15 +datum=WGS84 +units=m +no_defs';
+    const PROJ_UTM16 = '+proj=utm +zone=16 +datum=WGS84 +units=m +no_defs';
+
+    const savedTheme = localStorage.getItem(STORAGE_KEY_THEME);
+    if (savedTheme === 'light' || savedTheme === 'dark') {
+      document.documentElement.setAttribute('data-theme', savedTheme);
+    }
+
+    const map = L.map('map', {
+      zoomControl: false
+    }).setView([14.305, -90.785], 14);
+
+    const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19
+    });
+
+    const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19
+    });
+
+    let isSatellite = true;
+    satLayer.addTo(map);
+
+    let points = [];
+    let markers = [];
+    let polygonLayer = null;
+    let polylineLayer = null;
+    let userLocationMarker = null;
+
+    let savedXmlMaps = [];
+    let activeLeafletGroups = {};
+
+    const vertexIcon = L.divIcon({
+      className: 'vertex-marker',
+      iconSize: [16, 16],
+      iconAnchor: [8, 8]
+    });
+
+    map.on('click', (e) => {
+      addPoint(e.latlng.lat, e.latlng.lng);
+    });
+
+    function addPoint(lat, lng, shouldUpdate = true) {
+      points.push([lng, lat]);
+
+      const marker = L.marker([lat, lng], {
+        icon: vertexIcon,
+        draggable: true
+      }).addTo(map);
+
+      marker.on('drag', (event) => {
+        const pos = event.target.getLatLng();
+        const markerIndex = markers.indexOf(marker);
+        if (markerIndex !== -1) {
+          points[markerIndex] = [pos.lng, pos.lat];
+          updateGeometry();
+        }
+      });
+
+      markers.push(marker);
+      if (shouldUpdate) updateGeometry();
+    }
+
+    function clearMeasurementPoints() {
+      points = [];
+      markers.forEach(m => map.removeLayer(m));
+      markers = [];
+      if (polygonLayer) {
+        map.removeLayer(polygonLayer);
+        polygonLayer = null;
+      }
+      if (polylineLayer) {
+        map.removeLayer(polylineLayer);
+        polylineLayer = null;
+      }
+    }
+
+    function loadFeatureIntoMeasurement(mapId, featIdx) {
+      const rec = savedXmlMaps.find(m => m.id === mapId);
+      if (!rec) return;
+      const feat = (rec.features || [])[featIdx];
+      if (!feat || !Array.isArray(feat.coords) || !feat.coords.length) return;
+
+      if (!rec.visible) {
+        rec.visible = true;
+        persistMaps();
+        renderXmlMapOnMap(rec, false);
+        renderSavedLayersList();
+      }
+
+      let rawCoords = feat.coords.map(c => [Number(c[0]), Number(c[1])]).filter(validLatLng);
+      if (rawCoords.length > 3) {
+        const first = rawCoords[0];
+        const last = rawCoords[rawCoords.length - 1];
+        if (Math.abs(first[0] - last[0]) < 1e-9 && Math.abs(first[1] - last[1]) < 1e-9) {
+          rawCoords = rawCoords.slice(0, -1);
+        }
+      }
+
+      if (!rawCoords.length) return;
+
+      clearMeasurementPoints();
+      rawCoords.forEach(([lat, lng]) => addPoint(lat, lng, false));
+      updateGeometry();
+
+      document.getElementById('hintText').textContent =
+        `Editando "${feat.name}" · Arrastra vértices para ajustar`;
+
+      const bounds = L.latLngBounds(rawCoords);
+      if (bounds.isValid()) {
+        map.fitBounds(bounds, { padding: [45, 45], maxZoom: 18 });
+      }
+      drawer.classList.remove('open');
+    }
+
+    function updateGeometry() {
+      if (polygonLayer) map.removeLayer(polygonLayer);
+      if (polylineLayer) map.removeLayer(polylineLayer);
+
+      const count = points.length;
+      document.getElementById('valPts').textContent = `${count} punto${count === 1 ? '' : 's'}`;
+
+      if (count === 0) {
+        resetMetrics();
+        return;
+      }
+
+      const latLngs = points.map(p => [p[1], p[0]]);
+
+      if (count < 3) {
+        polylineLayer = L.polyline(latLngs, {
+          color: '#10b981',
+          weight: 3,
+          dashArray: '6, 6'
+        }).addTo(map);
+
+        if (count === 2) {
+          const line = turf.lineString(points);
+          const distMeters = turf.length(line, { units: 'kilometers' }) * 1000;
+          document.getElementById('valPerim').textContent = formatDistance(distMeters);
+        } else {
+          document.getElementById('valPerim').textContent = '0 m';
+        }
+
+        document.getElementById('valHa').textContent = '0.00';
+        document.getElementById('valMz').textContent = '0.00';
+        document.getElementById('valM2').textContent = '0 m²';
+        document.getElementById('hintText').textContent = `Faltan ${3 - count} punto(s) para cerrar el área`;
+        return;
+      }
+
+      const closedCoords = [...points, points[0]];
+      const polygon = turf.polygon([closedCoords]);
+
+      polygonLayer = L.polygon(latLngs, {
+        color: '#10b981',
+        weight: 3,
+        fillColor: '#10b981',
+        fillOpacity: 0.25
+      }).addTo(map);
+
+      const areaM2 = turf.area(polygon);
+      const areaHa = areaM2 / 10000;
+      const areaMz = areaM2 / 6988.96;
+      const perimeterLine = turf.lineString(closedCoords);
+      const perimMeters = turf.length(perimeterLine, { units: 'kilometers' }) * 1000;
+
+      document.getElementById('valHa').textContent = areaHa.toFixed(2);
+      document.getElementById('valMz').textContent = areaMz.toFixed(2);
+      document.getElementById('valM2').textContent = `${Math.round(areaM2).toLocaleString()} m²`;
+      document.getElementById('valPerim').textContent = formatDistance(perimMeters);
+      document.getElementById('hintText').textContent = 'Arrastra los puntos blancos para ajustar los linderos';
+    }
+
+    function formatDistance(meters) {
+      if (meters >= 1000) {
+        return `${(meters / 1000).toFixed(2)} km`;
+      }
+      return `${Math.round(meters)} m`;
+    }
+
+    function resetMetrics() {
+      document.getElementById('valHa').textContent = '0.00';
+      document.getElementById('valMz').textContent = '0.00';
+      document.getElementById('valM2').textContent = '0 m²';
+      document.getElementById('valPerim').textContent = '0 m';
+      document.getElementById('valPts').textContent = '0 puntos';
+      document.getElementById('hintText').textContent = 'Toca el mapa para marcar los vértices del lote (mín. 3 puntos)';
+    }
+
+    // =========================================================================
+    // CARGA, CONVERSIÓN DE COORDENADAS, PARSEO Y BUSCADOR
+    // =========================================================================
+    const drawer = document.getElementById('layersDrawer');
+    const fileInput = document.getElementById('xmlFileInput');
+    const searchInput = document.getElementById('searchLotInput');
+    const btnClearSearch = document.getElementById('btnClearSearch');
+    const crsSelect = document.getElementById('crsSelect');
+
+    document.getElementById('btnXmlDrawer').addEventListener('click', () => {
+      drawer.classList.toggle('open');
+      if (drawer.classList.contains('open')) {
+        setTimeout(() => searchInput.focus(), 60);
+      }
+    });
+
+    document.getElementById('btnCloseDrawer').addEventListener('click', () => {
+      drawer.classList.remove('open');
+    });
+
+    document.getElementById('btnTriggerUpload').addEventListener('click', () => {
+      fileInput.click();
+    });
+
+    searchInput.addEventListener('input', () => {
+      const q = searchInput.value.trim();
+      btnClearSearch.classList.toggle('visible', q.length > 0);
+      renderSearchMatches(q);
+    });
+
+    btnClearSearch.addEventListener('click', () => {
+      searchInput.value = '';
+      btnClearSearch.classList.remove('visible');
+      renderSearchMatches('');
+      searchInput.focus();
+    });
+
+    function normalizeCoordinatePair(a, b, mode = 'auto') {
+      const n1 = Number(String(a).trim().replace(',', '.'));
+      const n2 = Number(String(b).trim().replace(',', '.'));
+      if (!Number.isFinite(n1) || !Number.isFinite(n2)) return null;
+
+      // Si ambos están en rango de grados decimales (-180..180)
+      if (Math.abs(n1) <= 180 && Math.abs(n2) <= 180 && mode !== 'gtm' && mode !== 'utm15' && mode !== 'utm16') {
+        // Detectar si viene [lat, lon] (ej. lat ~ 14, lon ~ -90) o [lon, lat]
+        if (Math.abs(n1) <= 90 && Math.abs(n2) > 90) {
+          return validLatLng([n1, n2]) ? [n1, n2] : null;
+        }
+        if (Math.abs(n2) <= 90 && Math.abs(n1) > 90) {
+          return validLatLng([n2, n1]) ? [n2, n1] : null;
+        }
+        // En Guatemala: latitud ~ 13.5..18, longitud ~ -92.5..-88
+        if (n1 >= 12 && n1 <= 19 && n2 >= -94 && n2 <= -87) {
+          return [n1, n2];
+        }
+        if (n2 >= 12 && n2 <= 19 && n1 >= -94 && n1 <= -87) {
+          return [n2, n1];
+        }
+        // Por defecto en KML/GeoJSON viene [lon, lat]
+        return validLatLng([n2, n1]) ? [n2, n1] : (validLatLng([n1, n2]) ? [n1, n2] : null);
+      }
+
+      // Coordenadas proyectadas en metros (X/Este, Y/Norte)
+      if (typeof proj4 === 'undefined') return null;
+
+      // Determinar si vienen invertidas (Y, X) o normales (X, Y)
+      let x = n1;
+      let y = n2;
+      if (n1 > 1000000 && n2 < 1000000) {
+        x = n2;
+        y = n1;
+      }
+
+      let chosenMode = mode;
+      if (mode === 'auto') {
+        // En Guatemala: GTM tiene X ~ 250k..750k, Y ~ 1.5M..1.98M; UTM15N tiene X ~ 450k..850k; UTM16N tiene X ~ 150k..550k
+        if (x >= 200000 && x <= 800000 && y >= 1450000 && y <= 2050000) {
+          chosenMode = 'gtm';
+        } else if (x > 800000) {
+          chosenMode = 'utm15';
+        } else {
+          chosenMode = 'utm16';
+        }
+      }
+
+      const srcProj = chosenMode === 'utm15' ? PROJ_UTM15 : (chosenMode === 'utm16' ? PROJ_UTM16 : PROJ_GTM);
+      try {
+        const [lng, lat] = proj4(srcProj, 'EPSG:4326', [x, y]);
+        return validLatLng([lat, lng]) ? [lat, lng] : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function parseCoordinateBlock(coordStr, mode = 'auto') {
+      if (!coordStr) return [];
+      // Separar por espacios, saltos de línea, punto y coma o tubería
+      const tokens = coordStr.trim().split(/[\s;|]+/).filter(Boolean);
+      const out = [];
+
+      for (const tok of tokens) {
+        const parts = tok.split(',');
+        if (parts.length >= 2) {
+          const pair = normalizeCoordinatePair(parts[0], parts[1], mode);
+          if (pair) out.push(pair);
+        }
+      }
+      return out;
+    }
+
+    function validLatLng([lat, lng]) {
+      return Number.isFinite(lat) && Number.isFinite(lng) &&
+             lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+    }
+
+    function buildDiagnosticMessage(rawText, fileName) {
+      const trimmed = rawText.trim();
+      if (/^PK\x03\x04/.test(trimmed)) {
+        return `"${fileName}" parece ser un archivo comprimido (.kmz / .zip). Extrae o exporta el .kml / .xml interno.`;
+      }
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(trimmed, 'text/xml');
+      const tags = Array.from(doc.getElementsByTagName('*')).slice(0, 12).map(el => el.localName || el.tagName);
+      const uniqueTags = [...new Set(tags)].join(', ') || 'ninguna';
+      const snippet = trimmed.slice(0, 220).replace(/\s+/g, ' ');
+      return `No se encontraron polígonos o coordenadas válidas en "${fileName}".\nEtiquetas detectadas: ${uniqueTags}\nInicio: ${snippet}`;
+    }
+
+    function parseMapContent(rawText, fileName, mode = 'auto') {
+      const trimmed = rawText.trim();
+      const results = [];
+
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        const json = JSON.parse(trimmed);
+        const list = json.type === 'FeatureCollection'
+          ? (json.features || [])
+          : (json.type === 'Feature' ? [json] : [{ type: 'Feature', geometry: json, properties: {} }]);
+
+        list.forEach((feat, i) => {
+          const props = feat.properties || {};
+          const name = props.name || props.NOMBRE || props.nombre || props.LOTE || props.lote || props.FINCA || props.finca || `${fileName} #${i + 1}`;
+          const desc = props.description || props.DESCRIPCION || '';
+          const geom = feat.geometry || feat;
+          if (!geom) return;
+
+          if (geom.type === 'Polygon' && Array.isArray(geom.coordinates?.[0])) {
+            const coords = geom.coordinates[0].map(c => normalizeCoordinatePair(c[0], c[1], mode)).filter(Boolean);
+            if (coords.length >= 3) results.push({ name, desc, type: 'polygon', coords });
+          } else if (geom.type === 'MultiPolygon') {
+            (geom.coordinates || []).forEach((poly, pIdx) => {
+              if (Array.isArray(poly?.[0])) {
+                const coords = poly[0].map(c => normalizeCoordinatePair(c[0], c[1], mode)).filter(Boolean);
+                if (coords.length >= 3) results.push({ name: `${name} (${pIdx + 1})`, desc, type: 'polygon', coords });
+              }
+            });
+          } else if (geom.type === 'LineString' && Array.isArray(geom.coordinates)) {
+            const coords = geom.coordinates.map(c => normalizeCoordinatePair(c[0], c[1], mode)).filter(Boolean);
+            if (coords.length >= 2) results.push({ name, desc, type: 'line', coords });
+          } else if (geom.type === 'Point' && Array.isArray(geom.coordinates)) {
+            const pt = normalizeCoordinatePair(geom.coordinates[0], geom.coordinates[1], mode);
+            if (pt) results.push({ name, desc, type: 'point', coords: [pt] });
+          }
+        });
+        return results;
+      }
+
+      const parser = new DOMParser();
+      const xmlDoc = parser.parseFromString(trimmed, 'text/xml');
+      if (xmlDoc.querySelector('parsererror')) {
+        throw new Error('El archivo XML no está bien formado.');
+      }
+
+      const placemarks = Array.from(xmlDoc.getElementsByTagNameNS('*', 'Placemark'));
+      const pmList = placemarks.length ? placemarks : Array.from(xmlDoc.getElementsByTagName('Placemark'));
+
+      pmList.forEach((pm, idx) => {
+        const nameEl = pm.getElementsByTagName('name')[0];
+        const descEl = pm.getElementsByTagName('description')[0];
+        const name = (nameEl?.textContent || '').trim() || `Elemento ${idx + 1}`;
+        const desc = (descEl?.textContent || '').trim();
+
+        const polygons = Array.from(pm.getElementsByTagName('Polygon'));
+        const lines = Array.from(pm.getElementsByTagName('LineString'));
+        const points = Array.from(pm.getElementsByTagName('Point'));
+
+        polygons.forEach((poly, pIdx) => {
+          const coordText = poly.getElementsByTagName('coordinates')[0]?.textContent || '';
+          const latLngs = parseCoordinateBlock(coordText, mode);
+          if (latLngs.length >= 3) {
+            results.push({
+              name: polygons.length > 1 ? `${name} (${pIdx + 1})` : name,
+              desc,
+              type: 'polygon',
+              coords: latLngs
+            });
+          }
+        });
+
+        lines.forEach((line, lIdx) => {
+          const coordText = line.getElementsByTagName('coordinates')[0]?.textContent || '';
+          const latLngs = parseCoordinateBlock(coordText, mode);
+          if (latLngs.length >= 2) {
+            results.push({
+              name: lines.length > 1 ? `${name} (${lIdx + 1})` : name,
+              desc,
+              type: 'line',
+              coords: latLngs
+            });
+          }
+        });
+
+        points.forEach((pt) => {
+          const coordText = pt.getElementsByTagName('coordinates')[0]?.textContent || '';
+          const latLngs = parseCoordinateBlock(coordText, mode);
+          if (latLngs.length >= 1) {
+            results.push({
+              name,
+              desc,
+              type: 'point',
+              coords: [latLngs[0]]
+            });
+          }
+        });
+      });
+
+      // Buscar etiquetas <coordinates> o <coord> sueltas
+      if (!results.length) {
+        const allCoords = [
+          ...Array.from(xmlDoc.getElementsByTagName('coordinates')),
+          ...Array.from(xmlDoc.getElementsByTagName('coord'))
+        ];
+        allCoords.forEach((el, idx) => {
+          const latLngs = parseCoordinateBlock(el.textContent || '', mode);
+          if (latLngs.length >= 3) {
+            results.push({ name: `${fileName} - Lote ${idx + 1}`, desc: '', type: 'polygon', coords: latLngs });
+          } else if (latLngs.length === 2) {
+            results.push({ name: `${fileName} - Línea ${idx + 1}`, desc: '', type: 'line', coords: latLngs });
+          }
+        });
+      }
+
+      // Buscar nodos con atributos o hijos lat/lon o x/y
+      if (!results.length) {
+        const genericCoords = [];
+        const allNodes = Array.from(xmlDoc.getElementsByTagName('*'));
+        allNodes.forEach((node) => {
+          const a1 = node.getAttribute('lat') || node.getAttribute('latitude') || node.getAttribute('y') || node.getAttribute('norte');
+          const a2 = node.getAttribute('lon') || node.getAttribute('lng') || node.getAttribute('longitude') || node.getAttribute('x') || node.getAttribute('este');
+          if (a1 && a2) {
+            const pair = normalizeCoordinatePair(a1, a2, mode);
+            if (pair) genericCoords.push(pair);
+          }
+        });
+        if (genericCoords.length >= 3) {
+          results.push({ name: fileName, desc: '', type: 'polygon', coords: genericCoords });
+        }
+      }
+
+      return results;
+    }
+
+    function computeFeatureAreaHa(feat) {
+      if (feat.type !== 'polygon' || !Array.isArray(feat.coords) || feat.coords.length < 3) return null;
+      const turfCoords = feat.coords.map(c => [c[1], c[0]]);
+      if (turfCoords[0][0] !== turfCoords[turfCoords.length - 1][0] ||
+          turfCoords[0][1] !== turfCoords[turfCoords.length - 1][1]) {
+        turfCoords.push(turfCoords[0]);
+      }
+      const areaM2 = turf.area(turf.polygon([turfCoords]));
+      return areaM2 / 10000;
+    }
+
+    function renderSearchMatches(query) {
+      const section = document.getElementById('searchResultsSection');
+      const listEl = document.getElementById('searchResultsList');
+      const labelEl = document.getElementById('searchResultsLabel');
+      const normalized = query.trim().toLowerCase();
+
+      if (!normalized) {
+        section.style.display = 'none';
+        listEl.innerHTML = '';
+        return;
+      }
+
+      const matches = [];
+      savedXmlMaps.forEach((rec) => {
+        (rec.features || []).forEach((feat, featIdx) => {
+          const hayName = (feat.name || '').toLowerCase();
+          const hayDesc = (feat.desc || '').toLowerCase();
+          const hayMap = (rec.name || '').toLowerCase();
+          if (hayName.includes(normalized) || hayDesc.includes(normalized) || hayMap.includes(normalized)) {
+            matches.push({ mapId: rec.id, mapName: rec.name, featIdx, feat });
+          }
+        });
+      });
+
+      section.style.display = 'block';
+      labelEl.textContent = `Coincidencias (${matches.length})`;
+
+      if (!matches.length) {
+        listEl.innerHTML = '<div class="empty-state">No se encontró ningún lote o finca con ese nombre.</div>';
+        return;
+      }
+
+      listEl.innerHTML = matches.slice(0, 25).map(m => {
+        const ha = computeFeatureAreaHa(m.feat);
+        const areaTxt = ha !== null ? ` · ${ha.toFixed(2)} ha` : '';
+        return `
+          <div class="match-item">
+            <div class="saved-info" onclick="focusFeature('${m.mapId}', ${m.featIdx})" style="cursor:pointer;">
+              <div class="saved-name">${escapeHtml(m.feat.name)}</div>
+              <div class="saved-meta">${escapeHtml(m.mapName)}${areaTxt}</div>
+            </div>
+            <div class="match-actions">
+              <button class="mini-btn measure" onclick="loadFeatureIntoMeasurement('${m.mapId}', ${m.featIdx})" title="Cargar vértices al medidor">📐 Medir</button>
+              <button class="mini-btn active" onclick="focusFeature('${m.mapId}', ${m.featIdx})" title="Centrar en mapa">🎯</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function focusFeature(mapId, featIdx) {
+      const rec = savedXmlMaps.find(m => m.id === mapId);
+      if (!rec) return;
+      const feat = (rec.features || [])[featIdx];
+      if (!feat || !feat.coords || !feat.coords.length) return;
+
+      if (!rec.visible) {
+        rec.visible = true;
+        persistMaps();
+        renderXmlMapOnMap(rec, false);
+        renderSavedLayersList();
+      }
+
+      const bounds = L.latLngBounds(feat.coords);
+      if (bounds.isValid()) {
+        map.fitBounds(bounds, { padding: [45, 45], maxZoom: 18 });
+      }
+      drawer.classList.remove('open');
+    }
+
+    fileInput.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      const mode = crsSelect.value;
+
+      for (const file of files) {
+        try {
+          const text = await file.text();
+          const features = parseMapContent(text, file.name, mode);
+
+          if (!features.length) {
+            alert(buildDiagnosticMessage(text, file.name));
+            continue;
+          }
+
+          const record = {
+            id: 'map_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+            name: file.name.replace(/\.(xml|kml|geojson|json)$/i, ''),
+            fileName: file.name,
+            visible: true,
+            savedAt: new Date().toLocaleDateString('es-GT'),
+            features
+          };
+
+          savedXmlMaps.push(record);
+          persistMaps();
+          renderXmlMapOnMap(record, true);
+        } catch (err) {
+          alert(`Error al leer "${file.name}": ${err.message || 'Formato no válido'}`);
+        }
+      }
+
+      fileInput.value = '';
+      renderSavedLayersList();
+      renderSearchMatches(searchInput.value);
+      updateBadgeCount();
+    });
+
+    function renderXmlMapOnMap(record, shouldZoom = false) {
+      if (activeLeafletGroups[record.id]) {
+        map.removeLayer(activeLeafletGroups[record.id]);
+        delete activeLeafletGroups[record.id];
+      }
+
+      if (!record.visible) return;
+
+      const group = L.layerGroup();
+      const boundsList = [];
+
+      record.features.forEach((feat) => {
+        if (!feat.coords || !feat.coords.length) return;
+
+        let areaInfoHtml = '';
+        if (feat.type === 'polygon' && feat.coords.length >= 3) {
+          const haNum = computeFeatureAreaHa(feat) || 0;
+          const mzNum = (haNum * 10000) / 6988.96;
+          areaInfoHtml = `<br><strong>Área:</strong> ${haNum.toFixed(2)} ha (${mzNum.toFixed(2)} mz)`;
+
+          const poly = L.polygon(feat.coords, {
+            color: '#3b82f6',
+            weight: 2.5,
+            fillColor: '#3b82f6',
+            fillOpacity: 0.18
+          });
+
+          poly.bindPopup(`
+            <div style="font-family: Inter, sans-serif; font-size: 12px; line-height: 1.4;">
+              <strong>${escapeHtml(feat.name)}</strong>
+              <span style="opacity:0.7;"> (${escapeHtml(record.name)})</span>
+              ${areaInfoHtml}
+              ${feat.desc ? `<br><span style="opacity:0.85;">${escapeHtml(feat.desc)}</span>` : ''}
+            </div>
+          `);
+
+          poly.bindTooltip(escapeHtml(feat.name), {
+            permanent: false,
+            direction: 'center',
+            className: 'lot-label'
+          });
+
+          poly.addTo(group);
+          boundsList.push(poly.getBounds());
+        } else if (feat.type === 'line' && feat.coords.length >= 2) {
+          const line = L.polyline(feat.coords, { color: '#f59e0b', weight: 3 });
+          line.bindPopup(`<strong>${escapeHtml(feat.name)}</strong> (${escapeHtml(record.name)})`);
+          line.addTo(group);
+          boundsList.push(line.getBounds());
+        } else if (feat.type === 'point') {
+          const pt = L.circleMarker(feat.coords[0], {
+            radius: 6,
+            color: '#ffffff',
+            weight: 2,
+            fillColor: '#3b82f6',
+            fillOpacity: 1
+          });
+          pt.bindPopup(`<strong>${escapeHtml(feat.name)}</strong> (${escapeHtml(record.name)})`);
+          pt.addTo(group);
+          boundsList.push(L.latLngBounds(feat.coords));
+        }
+      });
+
+      group.addTo(map);
+      activeLeafletGroups[record.id] = group;
+
+      if (shouldZoom && boundsList.length) {
+        let combined = boundsList[0];
+        for (let i = 1; i < boundsList.length; i++) {
+          combined = combined.extend(boundsList[i]);
+        }
+        if (combined.isValid()) {
+          map.fitBounds(combined, { padding: [36, 36] });
+        }
+      }
+    }
+
+    function toggleLayerVisibility(id) {
+      const rec = savedXmlMaps.find(m => m.id === id);
+      if (!rec) return;
+      rec.visible = !rec.visible;
+      persistMaps();
+      renderXmlMapOnMap(rec, rec.visible);
+      renderSavedLayersList();
+    }
+
+    function zoomToLayer(id) {
+      const rec = savedXmlMaps.find(m => m.id === id);
+      if (!rec) return;
+      if (!rec.visible) {
+        rec.visible = true;
+        persistMaps();
+      }
+      renderXmlMapOnMap(rec, true);
+      renderSavedLayersList();
+      drawer.classList.remove('open');
+    }
+
+    function deleteSavedLayer(id) {
+      if (activeLeafletGroups[id]) {
+        map.removeLayer(activeLeafletGroups[id]);
+        delete activeLeafletGroups[id];
+      }
+      savedXmlMaps = savedXmlMaps.filter(m => m.id !== id);
+      persistMaps();
+      renderSavedLayersList();
+      renderSearchMatches(searchInput.value);
+      updateBadgeCount();
+    }
+
+    function renderSavedLayersList() {
+      const container = document.getElementById('savedLayersList');
+      if (!savedXmlMaps.length) {
+        container.innerHTML = '<div class="empty-state">Aún no hay archivos XML / fincas guardados.</div>';
+        return;
+      }
+
+      container.innerHTML = savedXmlMaps.map(rec => `
+        <div class="saved-item">
+          <div class="saved-info">
+            <div class="saved-name">${escapeHtml(rec.name)}</div>
+            <div class="saved-meta">${rec.features.length} elemento(s) · Guardado ${escapeHtml(rec.savedAt)}</div>
+          </div>
+          <div class="saved-actions">
+            <button class="mini-btn ${rec.visible ? 'active' : ''}" onclick="toggleLayerVisibility('${rec.id}')" title="Mostrar / Ocultar">
+              ${rec.visible ? '👁️' : '🙈'}
+            </button>
+            <button class="mini-btn" onclick="zoomToLayer('${rec.id}')" title="Centrar en finca/lote">🎯</button>
+            <button class="mini-btn del" onclick="deleteSavedLayer('${rec.id}')" title="Eliminar">🗑️</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function updateBadgeCount() {
+      const badge = document.getElementById('xmlCountBadge');
+      if (savedXmlMaps.length > 0) {
+        badge.textContent = String(savedXmlMaps.length);
+        badge.classList.add('show');
+      } else {
+        badge.classList.remove('show');
+      }
+    }
+
+    function persistMaps() {
+      try {
+        localStorage.setItem(STORAGE_KEY_MAPS, JSON.stringify(savedXmlMaps));
+      } catch (e) {
+        alert('El almacenamiento local del navegador está lleno. Elimina algún mapa antiguo para guardar más.');
+      }
+    }
+
+    function loadPersistedMaps() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_MAPS);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          savedXmlMaps = parsed;
+          savedXmlMaps.forEach(rec => renderXmlMapOnMap(rec, false));
+          renderSavedLayersList();
+          updateBadgeCount();
+        }
+      } catch (e) {
+        console.warn('No se pudieron cargar mapas guardados:', e);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, s => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[s]));
+    }
+
+    loadPersistedMaps();
+    renderSavedLayersList();
+
+    document.getElementById('btnUndo').addEventListener('click', () => {
+      if (points.length === 0) return;
+      points.pop();
+      const lastMarker = markers.pop();
+      if (lastMarker) map.removeLayer(lastMarker);
+      updateGeometry();
+    });
+
+    document.getElementById('btnClear').addEventListener('click', () => {
+      clearMeasurementPoints();
+      resetMetrics();
+    });
+
+    document.getElementById('btnLayer').addEventListener('click', () => {
+      if (isSatellite) {
+        map.removeLayer(satLayer);
+        streetLayer.addTo(map);
+        document.getElementById('btnLayer').textContent = '🗺️';
+      } else {
+        map.removeLayer(streetLayer);
+        satLayer.addTo(map);
+        document.getElementById('btnLayer').textContent = '🛰️';
+      }
+      isSatellite = !isSatellite;
+    });
+
+    document.getElementById('btnTheme').addEventListener('click', () => {
+      const html = document.documentElement;
+      const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      html.setAttribute('data-theme', next);
+      localStorage.setItem(STORAGE_KEY_THEME, next);
+    });
+
+    document.getElementById('btnGps').addEventListener('click', () => {
+      locateUser(false);
+    });
+
+    document.getElementById('btnAddGps').addEventListener('click', () => {
+      locateUser(true);
+    });
+
+    function locateUser(dropVertex) {
+      if (!navigator.geolocation) {
+        alert('Tu dispositivo no soporta geolocalización.');
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude, longitude } = pos.coords;
+          map.setView([latitude, longitude], 17);
+
+          if (userLocationMarker) map.removeLayer(userLocationMarker);
+          userLocationMarker = L.circleMarker([latitude, longitude], {
+            radius: 7,
+            fillColor: '#3b82f6',
+            color: '#ffffff',
+            weight: 2,
+            fillOpacity: 1
+          }).addTo(map);
+
+          if (dropVertex) {
+            addPoint(latitude, longitude);
+          }
+        },
+        () => {
+          alert('No se pudo obtener el GPS. Verifica que la ubicación esté activa.');
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+  </script>
+</body>
+</html>
